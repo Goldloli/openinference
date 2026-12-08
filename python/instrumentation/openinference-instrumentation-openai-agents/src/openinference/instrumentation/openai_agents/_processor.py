@@ -797,10 +797,31 @@ def _get_attributes_from_chat_completions_output(
         yield OUTPUT_MIME_TYPE, JSON
     except Exception:
         pass
+    if (response := _chat_completions_output_as_response(obj)) is not None:
+        yield from _get_attributes_from_response_output(response.output)
+        return
     yield from _get_attributes_from_chat_completions_message_dicts(
         obj,
         f"{LLM_OUTPUT_MESSAGES}.",
     )
+
+
+def _chat_completions_output_as_response(
+    obj: Iterable[Mapping[str, Any]],
+) -> Optional[Response]:
+    # A streamed Chat Completions run stores the final Responses API Response, not chat
+    # message dicts, as the generation span output (agents/models/openai_chatcompletions.py).
+    items = list(obj)
+    if len(items) != 1:
+        return None
+    (item,) = items
+    if not isinstance(item, Mapping) or item.get("object") != "response" or "role" in item:
+        return None
+    try:
+        return Response.model_validate(item)
+    except Exception:
+        logger.exception("failed to parse streamed Chat Completions output as a Response")
+        return None
 
 
 def _get_attributes_from_chat_completions_message_dicts(
